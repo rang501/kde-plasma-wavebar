@@ -13,15 +13,19 @@ BarThemeBase {
         GradientStop { position: 1.0; color: t.gradientTopColor }
     }
 
+    // Everything is laid out in whole device pixels around one centreline
+    // (see BarThemeBase), so both halves and both caps stay symmetric.
+    readonly property int centerPx: Math.floor(t.heightPx / 2)
+    function halfPx(v) { return Math.max(1, Math.round(v * t.heightPx / 2)) }
+
     Repeater {
         model: t.segmented ? 0 : t.n
         delegate: Rectangle {
-            readonly property real value: t.barValue(index)
-            readonly property int h: Math.max(1, Math.round(value * t.height))
+            readonly property int halfH: t.halfPx(t.barValue(index))
             x: t.slotX(index)
             width: t.barW(index)
-            height: h
-            y: Math.round((t.height - h) / 2)
+            height: t.px(2 * halfH)
+            y: t.py(t.centerPx - halfH)
             antialiasing: t.barRadius > 0
             radius: t.barRadius
             opacity: t.liveAlpha
@@ -44,9 +48,7 @@ BarThemeBase {
         delegate: Item {
             id: bar
             readonly property int barIdx: index
-            readonly property real value: t.barValue(barIdx)
-            readonly property int halfH: Math.max(1, Math.round(value * t.height / 2))
-            readonly property int centerY: Math.round(t.height / 2)
+            readonly property int halfH: t.halfPx(t.barValue(barIdx))
             x: t.slotX(barIdx)
             width: t.barW(barIdx)
             y: 0
@@ -55,81 +57,63 @@ BarThemeBase {
 
             // Top half: segments stack upward from just above the centre.
             Repeater {
-                model: Math.max(1, Math.floor((bar.halfH + t.segGap) / (t.segHeight + t.segGap)))
+                model: Math.max(1, Math.floor((bar.halfH + t.segGapPx) / (t.segPx + t.segGapPx)))
                 delegate: Rectangle {
                     readonly property int segIdx: index
                     x: 0
-                    y: bar.centerY - (segIdx + 1) * t.segHeight - segIdx * t.segGap
+                    y: t.py(t.centerPx - (segIdx + 1) * t.segPx - segIdx * t.segGapPx)
                     width: bar.width
-                    height: t.segHeight
+                    height: t.px(t.segPx)
                     antialiasing: false
-                    color: t.segmentColor(bar.barIdx, segIdx, bar.centerY)
+                    color: t.segmentColor(bar.barIdx, segIdx, t.centerPx)
                 }
             }
             // Bottom half: mirror — same segment indexing for matching colour.
             Repeater {
-                model: Math.max(1, Math.floor((bar.halfH + t.segGap) / (t.segHeight + t.segGap)))
+                model: Math.max(1, Math.floor((bar.halfH + t.segGapPx) / (t.segPx + t.segGapPx)))
                 delegate: Rectangle {
                     readonly property int segIdx: index
                     x: 0
-                    y: bar.centerY + segIdx * (t.segHeight + t.segGap)
+                    y: t.py(t.centerPx + segIdx * (t.segPx + t.segGapPx))
                     width: bar.width
-                    height: t.segHeight
+                    height: t.px(t.segPx)
                     antialiasing: false
-                    color: t.segmentColor(bar.barIdx, segIdx, bar.centerY)
+                    color: t.segmentColor(bar.barIdx, segIdx, t.centerPx)
                 }
             }
         }
     }
 
     // Peak caps — top + bottom markers, since the bar grows symmetrically
-    // around the centreline. Each cap is anchored so it never touches
-    // its side of the bar (kept at least 1px away), avoiding the
-    // "bar got taller" merge artefact when peak meets value.
+    // around the centreline. Like BarsBottom, each marks the outermost
+    // row of the peak, so it rests on the bar's end while the bar is at
+    // its peak and stays behind as it drops.
     Repeater {
         model: t.peakCaps ? t.n : 0
         delegate: Rectangle {
-            readonly property int peakPx: Math.max(1, Math.round(t.peakValue(index) * t.height))
-            readonly property int barPx: Math.max(1, Math.round(t.barValue(index) * t.height))
-            readonly property int barTop: Math.round((t.height - barPx) / 2)
-            readonly property int peakTop: Math.round((t.height - peakPx) / 2)
+            readonly property int barTop: t.centerPx - t.halfPx(t.barValue(index))
+            readonly property int peakTop: t.centerPx - t.halfPx(t.peakValue(index))
             x: t.slotX(index)
             width: t.barW(index)
-            height: t.capThickness
-            y: Math.max(0, Math.min(
-                peakTop - t.capThickness,
-                barTop - t.capThickness - 2))
+            height: t.px(t.capPx)
+            y: t.py(Math.max(0, Math.min(peakTop, barTop)))
             antialiasing: false
             opacity: t.liveAlpha
-            color: t.horizontalGradient
-                ? t.barColorAt(index)
-                : (t.centerGradient
-                    ? t.barColorAtSymmetric(index)
-                    : (t.verticalGradient
-                        ? t.gradientTopColor
-                        : t.barColor))
+            color: t.peakCapColorAt(index)
         }
     }
     Repeater {
         model: t.peakCaps ? t.n : 0
         delegate: Rectangle {
-            readonly property int peakPx: Math.max(1, Math.round(t.peakValue(index) * t.height))
-            readonly property int barPx: Math.max(1, Math.round(t.barValue(index) * t.height))
-            readonly property int barBot: Math.round((t.height + barPx) / 2)
-            readonly property int peakBot: Math.round((t.height + peakPx) / 2)
+            readonly property int barBot: t.centerPx + t.halfPx(t.barValue(index))
+            readonly property int peakBot: t.centerPx + t.halfPx(t.peakValue(index))
             x: t.slotX(index)
             width: t.barW(index)
-            height: t.capThickness
-            y: Math.min(t.height - t.capThickness, Math.max(peakBot, barBot + 2))
+            height: t.px(t.capPx)
+            y: t.py(Math.min(t.heightPx, Math.max(peakBot, barBot)) - t.capPx)
             antialiasing: false
             opacity: t.liveAlpha
-            color: t.horizontalGradient
-                ? t.barColorAt(index)
-                : (t.centerGradient
-                    ? t.barColorAtSymmetric(index)
-                    : (t.verticalGradient
-                        ? t.gradientTopColor
-                        : t.barColor))
+            color: t.peakCapColorAt(index)
         }
     }
 }

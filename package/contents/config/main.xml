@@ -69,8 +69,39 @@
         <entry name="peakCaps" type="Bool">
             <default>false</default>
         </entry>
+        <!-- Peak caps: own colour instead of following the bar colours. -->
+        <entry name="peakCapCustomColor" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="peakCapColor" type="Color">
+            <default>#ffffff</default>
+        </entry>
         <!-- Bar themes: 0 = solid, 1 = segmented (vintage VU-meter style). -->
         <entry name="barStyle" type="Int">
+            <default>0</default>
+        </entry>
+        <!-- Media player (MPRIS) integration: prev / play-pause / next
+             buttons to the left of the bars. -->
+        <entry name="showControls" type="Bool">
+            <default>false</default>
+        </entry>
+        <!-- Show the current track title above the bars; the bars give
+             up the title's height. -->
+        <entry name="showTitle" type="Bool">
+            <default>false</default>
+        </entry>
+        <!-- Title font family; empty = the Plasma theme's small font.
+             "Doto" and "Silkscreen" are bundled in contents/fonts. -->
+        <entry name="titleFontFamily" type="String">
+            <default></default>
+        </entry>
+        <!-- Title font size in pixels; 0 = the theme's small font size. -->
+        <entry name="titleFontSize" type="Int">
+            <default>0</default>
+        </entry>
+        <!-- Long titles: 0 = cut off with "…", 1 = loop (marquee),
+             2 = scroll back and forth. -->
+        <entry name="titleScroll" type="Int">
             <default>0</default>
         </entry>
     </group>

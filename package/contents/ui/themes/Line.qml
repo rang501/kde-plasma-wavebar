@@ -18,6 +18,35 @@ BarThemeBase {
     // trail. 0.15 ≈ ~15-frame tail at 33 ms/frame (~0.5 s).
     readonly property real lineGlowDecay: 0.15
 
+    // Transient boost. The daemon's values rise instantly but fall slowly
+    // (smoothing), so on their own the line mostly sinks gently and looks
+    // calm. Each sample is pushed further by how far it sits from its
+    // own slow running average: a hit overshoots, a fade dips below. On
+    // recorded music this roughly doubles the frame-to-frame motion
+    // while the line still rarely clips at the edges.
+    readonly property real transientGain: 2.5
+    readonly property real averageRate: 0.15   // EMA weight per frame
+    property var averages: []
+
+    function updateAverages() {
+        const prev = averages.length === n ? averages : []
+        const arr = new Array(n)
+        for (let i = 0; i < n; i++) {
+            const v = barValue(i)
+            const a = prev.length ? prev[i] : v
+            arr[i] = a + averageRate * (v - a)
+        }
+        averages = arr
+    }
+
+    // Displayed amplitude for sample i, 0..1.
+    function amplitude(i) {
+        const v = barValue(i)
+        const a = averages.length === n ? averages[i] : v
+        const base = Math.min(1, Math.sqrt(v) * 1.1)
+        return Math.max(0, Math.min(1, base + transientGain * (v - a)))
+    }
+
     Canvas {
         id: lineCanvas
         anchors.fill: parent
@@ -26,7 +55,10 @@ BarThemeBase {
 
         Connections {
             target: t
-            function onBarValuesChanged() { lineCanvas.requestPaint() }
+            function onBarValuesChanged() {
+                t.updateAverages()
+                lineCanvas.requestPaint()
+            }
             function onGradientDirectionChanged() { lineCanvas.requestPaint() }
             function onBarColorChanged() { lineCanvas.requestPaint() }
             function onGradientTopColorChanged() { lineCanvas.requestPaint() }
@@ -70,11 +102,7 @@ BarThemeBase {
 
             // Each sample is placed above or below the centre with
             // alternating sign, so the line oscillates through the
-            // middle (oscilloscope feel). The amplitude curve is
-            // pow(value, 0.4) * 1.2 (clamped) — heavily compressing
-            // the response so even modest signal drives the line all
-            // the way to the canvas edges, while loud peaks saturate
-            // for a "punching the ceiling" feel.
+            // middle (oscilloscope feel). amplitude() sets how far.
             //
             // The first and last few bars are tapered down to zero
             // amplitude so the line eases into and out of the
@@ -87,7 +115,7 @@ BarThemeBase {
                 const cx = t.slotX(i) + t.barW(i) / 2
                 const sign = (i % 2 === 0) ? -1 : 1
                 const edge = Math.min(1, Math.min(i, n - 1 - i) / edgeBars)
-                const amp = Math.min(1, Math.pow(t.barValue(i), 0.4) * 1.2) * edge
+                const amp = t.amplitude(i) * edge
                 pts[i] = { x: cx, y: center + sign * amp * halfH }
             }
 

@@ -29,6 +29,8 @@ Item {
     property int lineWidth: 2
     property bool lineGlow: false
     property bool peakCaps: false
+    property bool peakCapCustomColor: false
+    property color peakCapColor: "#ffffff"
     property bool segmented: false
 
     BarsBottom {
@@ -40,6 +42,8 @@ Item {
         gradientDirection: r.gradientDirection
         barValues: r.barValues; liveAlpha: r.liveAlpha
         peakCaps: r.peakCaps
+        peakCapCustomColor: r.peakCapCustomColor
+        peakCapColor: r.peakCapColor
         segmented: r.segmented
         reflection: r.reflection
         reflectionRatio: r.reflectionRatio
@@ -54,6 +58,8 @@ Item {
         gradientDirection: r.gradientDirection
         barValues: r.barValues; liveAlpha: r.liveAlpha
         peakCaps: r.peakCaps
+        peakCapCustomColor: r.peakCapCustomColor
+        peakCapColor: r.peakCapColor
         segmented: r.segmented
     }
     Line {

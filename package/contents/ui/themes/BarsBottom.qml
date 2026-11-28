@@ -15,7 +15,10 @@ BarThemeBase {
     readonly property real reflFraction: t.reflection
         ? Math.max(5, Math.min(60, reflectionRatio)) / 100.0
         : 0
-    readonly property real topH: Math.max(1, Math.round(t.height * (1 - reflFraction)))
+    // Upright band: its height in device pixels, and the logical y where
+    // it ends (the reflection starts there).
+    readonly property int topHPx: Math.max(1, Math.round(t.heightPx * (1 - reflFraction)))
+    readonly property real topH: t.py(topHPx)
     readonly property real reflH: Math.max(0, t.height - topH)
 
     Gradient {
@@ -52,11 +55,11 @@ BarThemeBase {
     Repeater {
         model: t.segmented ? 0 : t.n
         delegate: Rectangle {
-            readonly property real value: t.barValue(index)
+            readonly property int hPx: Math.max(1, Math.round(t.barValue(index) * t.topHPx))
             x: t.slotX(index)
             width: t.barW(index)
-            height: Math.max(1, Math.round(value * t.topH))
-            y: t.topH - height
+            height: t.px(hPx)
+            y: t.py(t.topHPx - hPx)
             antialiasing: t.barRadius > 0
             topLeftRadius: t.barRadius
             topRightRadius: t.barRadius
@@ -79,59 +82,47 @@ BarThemeBase {
         delegate: Item {
             id: bar
             readonly property int barIdx: index
-            readonly property real value: t.barValue(barIdx)
-            readonly property real h: Math.max(1, Math.round(value * t.topH))
+            readonly property int hPx: Math.max(1, Math.round(t.barValue(barIdx) * t.topHPx))
             x: t.slotX(barIdx)
             width: t.barW(barIdx)
-            height: h
-            y: t.topH - height
+            height: t.px(hPx)
+            y: t.py(t.topHPx - hPx)
             opacity: t.liveAlpha
 
             Repeater {
-                model: Math.max(1, Math.floor((bar.h + t.segGap) / (t.segHeight + t.segGap)))
+                model: Math.max(1, Math.floor((bar.hPx + t.segGapPx) / (t.segPx + t.segGapPx)))
                 delegate: Rectangle {
                     readonly property int segIdx: index
                     x: 0
-                    y: bar.h - (segIdx + 1) * t.segHeight - segIdx * t.segGap
+                    y: t.px(bar.hPx - (segIdx + 1) * t.segPx - segIdx * t.segGapPx)
                     width: bar.width
-                    height: t.segHeight
+                    height: t.px(t.segPx)
                     antialiasing: false
-                    color: t.segmentColor(bar.barIdx, segIdx, t.topH)
+                    color: t.segmentColor(bar.barIdx, segIdx, t.topHPx)
                 }
             }
         }
     }
 
-    // Peak caps — float a thin marker at each bar's recent maximum
-    // value. Sits in the upright band so it never drifts into the
-    // reflection area below.
-    //
-    // We force a 2-logical-pixel minimum gap between cap and bar.
-    // With fractional display scaling (e.g. 1.5x) a 1 px gap
-    // rasterises to 1 or 2 device pixels depending on the cap's y,
-    // which makes the descending cap appear to thicken and thin as
-    // it slides. A 2 px gap always rasterises to ≥3 device pixels —
-    // visually constant.
+    // Peak caps — a thin marker at each bar's recent maximum, Winamp
+    // style: it marks the peak's own top row, so while the bar is at
+    // its peak the cap sits on the bar (covering its top row) with no
+    // gap, and it stays behind as the bar drops. Sits in the upright
+    // band so it never drifts into the reflection area below. Size and
+    // position are whole device pixels, so it keeps its thickness while
+    // it falls.
     Repeater {
         model: t.peakCaps ? t.n : 0
         delegate: Rectangle {
-            readonly property int peakPx: Math.max(1, Math.round(t.peakValue(index) * t.topH))
-            readonly property int barPx: Math.max(1, Math.round(t.barValue(index) * t.topH))
+            readonly property int peakPx: Math.max(1, Math.round(t.peakValue(index) * t.topHPx))
+            readonly property int barPx: Math.max(1, Math.round(t.barValue(index) * t.topHPx))
             x: t.slotX(index)
             width: t.barW(index)
-            height: t.capThickness
-            y: Math.max(0, Math.min(
-                t.topH - peakPx - t.capThickness,
-                t.topH - barPx - t.capThickness - 2))
+            height: t.px(t.capPx)
+            y: t.py(Math.max(0, t.topHPx - Math.max(peakPx, barPx)))
             antialiasing: false
             opacity: t.liveAlpha
-            color: t.horizontalGradient
-                ? t.barColorAt(index)
-                : (t.centerGradient
-                    ? t.barColorAtSymmetric(index)
-                    : (t.verticalGradient
-                        ? t.gradientTopColor
-                        : t.barColor))
+            color: t.peakCapColorAt(index)
         }
     }
 

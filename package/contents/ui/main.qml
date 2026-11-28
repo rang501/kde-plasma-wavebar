@@ -1,9 +1,11 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as P5Support
+import org.kde.plasma.private.mpris as Mpris
 import "themes" as Themes
 
 PlasmoidItem {
@@ -27,7 +29,38 @@ PlasmoidItem {
     readonly property int lineWidth: Plasmoid.configuration.lineWidth
     readonly property bool lineGlow: Plasmoid.configuration.lineGlow
     readonly property bool peakCaps: Plasmoid.configuration.peakCaps
+    readonly property bool peakCapCustomColor: Plasmoid.configuration.peakCapCustomColor
+    readonly property color peakCapColor: Plasmoid.configuration.peakCapColor
     readonly property int barStyle: Plasmoid.configuration.barStyle
+    readonly property bool showControls: Plasmoid.configuration.showControls
+    readonly property bool showTitle: Plasmoid.configuration.showTitle
+    readonly property string titleFontFamily: Plasmoid.configuration.titleFontFamily
+    readonly property int titleFontSize: Plasmoid.configuration.titleFontSize
+    readonly property int titleScroll: Plasmoid.configuration.titleScroll
+
+    // Bundled dot-matrix / pixel fonts for the title (OFL, see
+    // contents/fonts/*-OFL.txt). Loading registers their families
+    // ("Doto", "Silkscreen") for the whole process, config page included.
+    FontLoader { source: "../fonts/Doto.ttf" }
+    FontLoader { source: "../fonts/Silkscreen-Regular.ttf" }
+
+    readonly property font titleFont: {
+        const family = titleFontFamily !== "" ? titleFontFamily : Kirigami.Theme.smallFont.family
+        return titleFontSize > 0
+            ? Qt.font({ family: family, pixelSize: titleFontSize })
+            : Qt.font({ family: family, pointSize: Kirigami.Theme.smallFont.pointSize })
+    }
+
+    // Media player integration, via the same MPRIS model Plasma's own
+    // media controller uses. currentPlayer follows the active player.
+    Mpris.Mpris2Model { id: mpris }
+    readonly property var player: mpris.currentPlayer
+    readonly property bool isPlaying: player !== null
+        && player.playbackStatus === Mpris.PlaybackStatus.Playing
+    readonly property string mediaTitle: {
+        if (!player || !player.track) return ""
+        return player.artist ? player.artist + " — " + player.track : player.track
+    }
 
     // Drop the desktop "frame" so the bars sit on a transparent background
     // both in the panel and on the desktop.
@@ -241,10 +274,30 @@ PlasmoidItem {
     compactRepresentation: Item {
         id: compact
         // sidePadding is added on each side so the bars area still measures
-        // `widgetWidth`, but the widget reserves extra empty space against
-        // its panel neighbours.
-        Layout.minimumWidth: root.widgetWidth + 2 * root.sidePadding
-        Layout.preferredWidth: root.widgetWidth + 2 * root.sidePadding
+        // about `widgetWidth`, but the widget reserves extra empty space
+        // against its panel neighbours. Player controls, when shown, add
+        // their own width plus one more sidePadding between them and the
+        // bars.
+        Layout.minimumWidth: barsWidth + 2 * root.sidePadding + controlsBlock
+        Layout.preferredWidth: barsWidth + 2 * root.sidePadding + controlsBlock
+        readonly property real controlsBlock: controls.visible ? controls.width + root.sidePadding : 0
+
+        // The bars area is `widgetWidth` shrunk to a whole number of
+        // device-pixel bar slots minus the trailing gap (the same grid as
+        // BarThemeBase), so the first and last bar sit exactly on its
+        // edges and line up with the title's margins. Otherwise the
+        // leftover pixels end up as extra inset at the sides.
+        readonly property real dpr: {
+            const w = Window.window
+            return w && w.devicePixelRatio > 0 ? w.devicePixelRatio : 1
+        }
+        readonly property real barsWidth: {
+            const n = Math.max(1, root.barCount)
+            const widthPx = Math.floor(root.widgetWidth * dpr)
+            const gapPx = root.barGap > 0 ? Math.max(1, Math.round(root.barGap * dpr)) : 0
+            const slotPx = Math.max(1, Math.floor((widthPx + gapPx) / n))
+            return Math.max(1, n * slotPx - gapPx) / dpr
+        }
         Layout.minimumHeight: 16
         Layout.fillHeight: true
 
@@ -274,28 +327,111 @@ PlasmoidItem {
             return arr
         }
 
-        Themes.ThemeRenderer {
-            anchors.fill: parent
+        // Play-pause / next on the left, spanning the widget's full height
+        // so the icons can be larger than a title-height row allows. Kept
+        // visible (but dimmed) without a player so the widget doesn't
+        // change width.
+        Row {
+            id: controls
+            visible: root.showControls
+            width: visible ? implicitWidth : 0
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: visible ? root.sidePadding : 0
+
+            // Largest standard icon size that fits ~70 % of the height,
+            // capped at "medium", so icons stay crisp.
+            readonly property int iconPx: Kirigami.Units.iconSizes.roundedIconSize(
+                Math.min(compact.height * 0.7, Kirigami.Units.iconSizes.medium))
+
+            Repeater {
+                model: [
+                    { icon: root.isPlaying ? "media-playback-pause" : "media-playback-start", action: "toggle" },
+                    { icon: "media-skip-forward", action: "next" },
+                ]
+                delegate: MouseArea {
+                    readonly property bool enabledAction: {
+                        const p = root.player
+                        if (!p) return false
+                        if (modelData.action === "next") return p.canGoNext
+                        return p.canPlay || p.canPause
+                    }
+                    width: controls.iconPx + Kirigami.Units.smallSpacing
+                    height: controls.height
+                    hoverEnabled: true
+                    enabled: enabledAction
+                    onClicked: {
+                        if (modelData.action === "next") root.player.Next()
+                        else root.player.PlayPause()
+                    }
+
+                    Kirigami.Icon {
+                        anchors.centerIn: parent
+                        width: controls.iconPx
+                        height: width
+                        source: modelData.icon
+                        active: parent.containsMouse
+                        opacity: parent.enabled ? 1 : 0.4
+                    }
+                }
+            }
+        }
+
+        // Track title above the bars, sharing their left and right edges;
+        // collapses when nothing is playing so the bars get the full
+        // height back. Long titles scroll while playing if enabled.
+        ScrollingTitle {
+            id: titleText
+            visible: root.showTitle && root.mediaTitle !== ""
+            anchors.left: controls.right
+            anchors.right: parent.right
+            anchors.top: parent.top
             anchors.leftMargin: root.sidePadding
             anchors.rightMargin: root.sidePadding
+            anchors.topMargin: visible ? 2 : 0
+            height: visible ? implicitHeight : 0
+            text: root.mediaTitle
+            color: Kirigami.Theme.textColor
+            font: root.titleFont
+            mode: root.titleScroll
+            running: root.isPlaying
+        }
 
-            themeIndex: root.theme
-            n: root.barCount
-            gap: Math.max(0, root.barGap)
-            barRadius: root.barRadius
-            barColor: root.barColor
-            gradientTopColor: root.gradientTopColor
-            gradientDirection: root.gradientDirection
-            barValues: compact.barValues
-            liveAlpha: root.status === "running" ? 0.85 : 0.4
+        // The bars, below the title.
+        Item {
+            id: content
+            anchors.left: controls.right
+            anchors.right: parent.right
+            anchors.top: titleText.bottom
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: root.sidePadding
+            anchors.rightMargin: root.sidePadding
+            anchors.topMargin: titleText.visible ? 1 : 0
 
-            reflection: root.reflection
-            reflectionRatio: root.reflectionRatio
-            reflectionBlur: root.reflectionBlur
-            lineWidth: root.lineWidth
-            lineGlow: root.lineGlow
-            peakCaps: root.peakCaps
-            segmented: root.barStyle === 1
+            Themes.ThemeRenderer {
+                anchors.fill: parent
+
+                themeIndex: root.theme
+                n: root.barCount
+                gap: Math.max(0, root.barGap)
+                barRadius: root.barRadius
+                barColor: root.barColor
+                gradientTopColor: root.gradientTopColor
+                gradientDirection: root.gradientDirection
+                barValues: compact.barValues
+                liveAlpha: root.status === "running" ? 0.85 : 0.4
+
+                reflection: root.reflection
+                reflectionRatio: root.reflectionRatio
+                reflectionBlur: root.reflectionBlur
+                lineWidth: root.lineWidth
+                lineGlow: root.lineGlow
+                peakCaps: root.peakCaps
+                peakCapCustomColor: root.peakCapCustomColor
+                peakCapColor: root.peakCapColor
+                segmented: root.barStyle === 1
+            }
         }
     }
 
@@ -327,6 +463,6 @@ PlasmoidItem {
         }
     }
 
-    toolTipMainText: i18n("Wavebar")
+    toolTipMainText: root.mediaTitle || i18n("Wavebar")
     toolTipSubText: root.device ? root.device : i18n("No device selected")
 }

@@ -135,9 +135,18 @@ def main():
     # `stdbuf -o0` forces parec's stdout to be unbuffered. Without this the
     # libc default block-buffering on a pipe batches up tens of milliseconds
     # of audio per write, making the visualizer feel sluggish.
+    # The client/stream names and application.* properties make the capture
+    # show up as "Wavebar" (with its icon) in Plasma's volume applet and
+    # microphone indicator instead of an anonymous "parec" recording stream.
     cmd = [
         "stdbuf", "-o0",
         "parec",
+        "--client-name=Wavebar",
+        "--stream-name=Wavebar spectrum",
+        "--property=application.name=Wavebar",
+        "--property=application.id=org.kde.plasma.wavebar",
+        "--property=application.icon_name=wavebar",
+        "--property=media.role=production",
         "--device", args.device,
         "--format=float32le",
         "--rate", str(args.rate),
